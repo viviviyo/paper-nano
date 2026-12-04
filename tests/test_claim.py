@@ -385,5 +385,42 @@ class T8ResourceLimits(unittest.TestCase):
                               f"{p.name} 不是文本资源")
 
 
+class TContractAndIdempotency(unittest.TestCase):
+    """两个踩过的坑：契约字段被置空、以及重跑把上一轮产物当输入吞回去。"""
+
+    def test_contract_plural_keys_filled(self):
+        import run_case
+        with tempfile.TemporaryDirectory() as d:
+            inp = Path(d, "in")
+            out = Path(d, "out")
+            inp.mkdir()
+            (inp / "case.json").write_text(
+                '{"case_id": "cx", "output_contract": '
+                '["nanopublications", "claims", "evidence", "validation", "status"]}',
+                encoding="utf-8")
+            (inp / "paper.md").write_text(
+                "# T\n\n## Abstract\n\n本文提出一种跨栏注意力的阅读顺序恢复方法。\n",
+                encoding="utf-8")
+            res = run_case.run(inp, out, out / ".work")
+            for k in ("nanopublications", "claims", "evidence", "validation"):
+                self.assertIsNotNone(res.get(k), f"契约字段 {k} 被置空了")
+            self.assertEqual(res["nanopublications"], res["nanopublication"])
+
+    def test_rerun_does_not_eat_own_output(self):
+        import run_case
+        with tempfile.TemporaryDirectory() as d:
+            inp = Path(d, "in")
+            out = inp / "out"
+            inp.mkdir()
+            (inp / "case.json").write_text('{"case_id": "cx"}', encoding="utf-8")
+            body = "# T\n\n## Abstract\n\n本文提出一种方法。第二个断言在这里。\n"
+            (inp / "paper.md").write_text(body, encoding="utf-8")
+            first = run_case.run(inp, out, out / ".work")
+            second = run_case.run(inp, out, out / ".work")
+            self.assertEqual(len(first["claims"]), len(second["claims"]),
+                             "重跑时把 out/ 里的 evidence_report.md 也当成了论文")
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

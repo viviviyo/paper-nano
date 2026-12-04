@@ -91,8 +91,21 @@ def discover_input(explicit: str | None) -> tuple[Path, str]:
     return Path("."), "退回当前目录"
 
 
-def pick_paper(indir: Path) -> Path | None:
-    files = [p for p in indir.rglob("*") if p.is_file() and p.name.lower() not in SKIP]
+#: 扫描正文时要跳过的目录名：本 Skill 自己会把产物写进 out/，若案例目录里已经有上一轮产物，
+#: rglob 会把 evidence_report.md 也当成论文重新喂进来（实测 15 句会被读成 80 句）。
+SKIP_DIRS = {"out", "output", "outputs", ".work", ".git", "__pycache__", ".venv", "venv"}
+
+
+def _feedable(p: Path, indir: Path, outdir: Path | None = None) -> bool:
+    if not p.is_file() or p.name.lower() in SKIP:
+        return False
+    if outdir and (p == outdir or outdir in p.parents):
+        return False
+    return not (set(part.lower() for part in p.relative_to(indir).parts[:-1]) & SKIP_DIRS)
+
+
+def pick_paper(indir: Path, outdir: Path | None = None) -> Path | None:
+    files = [p for p in indir.rglob("*") if _feedable(p, indir, outdir)]
     for suf in PAPER_SUFFIX:
         hits = sorted(p for p in files if p.suffix.lower() == suf)
         if hits:
@@ -154,7 +167,7 @@ def run(indir: Path, outdir: Path, workdir: Path) -> dict:
     uncertain: list[str] = []
     status = "ok"
 
-    paper = pick_paper(indir)
+    paper = pick_paper(indir, outdir)
     if paper is None:
         res = {"case_id": case_id, "status": "failed",
                "uncertainty": ["输入目录里找不到论文文件（.pdf/.md/.txt/.docx）"],
@@ -240,25 +253,38 @@ def run(indir: Path, outdir: Path, workdir: Path) -> dict:
                       "evidence_report.md", ".work/sentences.jsonl"],
     }
 
+    #: output_contract 的字段名各案例写法不一（单数/复数/近义词），这里一次列全；
+    #: 表里查不到的，再看结果里是否本来就有同名字段（下面 fallback），避免把整段结果置空。
     alias = {
-        "nanopublication": "nanopublication", "nanopub": "nanopublication",
-        "claims": "claims", "assertions": "assertions", "statements": "claims",
-        "triples": "nanopublication", "rdf": "nanopublication",
+        "nanopublication": "nanopublication", "nanopublications": "nanopublication",
+        "nanopub": "nanopublication", "nanopubs": "nanopublication",
+        "np": "nanopublication", "triples": "nanopublication", "rdf": "nanopublication",
+        "claims": "claims", "claim": "claims", "claim_list": "claims",
+        "assertions": "assertions", "assertion": "assertions",
+        "statements": "claims", "statement": "claims",
         "evidence": "evidence_map", "evidence_map": "evidence_map",
-        "sources": "evidence_map", "provenance": "evidence_map",
+        "evidence_binding": "evidence_map", "sources": "evidence_map",
+        "provenance": "evidence_map", "citations": "evidence_map",
         "validation": "validation", "check": "validation", "self_check": "validation",
-        "conflicts": "conflicts",
+        "checks": "validation", "quality": "validation",
+        "conflicts": "conflicts", "conflict": "conflicts",
         "uncertainty": "uncertainty", "limitations": "uncertainty",
-        "status": "status", "case_id": "case_id",
+        "limits": "uncertainty", "gaps": "uncertainty",
+        "artifacts": "artifacts", "files": "artifacts", "outputs": "artifacts",
+        "status": "status", "case_id": "case_id", "paper_meta": "paper_meta",
+        "metadata": "paper_meta", "field_dictionary": "field_dictionary",
     }
     missing = []
     for k in contract:
-        src = alias.get(str(k).lower())
+        key = str(k)
+        src = alias.get(key.lower())
+        if src is None and key in res:      # 契约名与结果字段同名 → 直接用，不置空
+            src = key
         if src and res.get(src) is not None:
-            res[k] = res[src]
+            res[key] = res[src]
         else:
-            res[k] = None
-            missing.append(str(k))
+            res[key] = None
+            missing.append(key)
     if missing:
         uncertain.append("output_contract 字段未能自动填充：" + "、".join(missing))
     res["case_id"] = case_id

@@ -125,6 +125,58 @@ python /skills/weekly-skill/scripts/run_case.py
 保留 Provenance 里「原文确实这么写」的事实。字段与序列化形态自检，
 缺字段会报出是哪条断言缺哪个字段，而不是默默输出一个残缺 JSON。
 
+## 最小调用示例（示意输出，非正式案例结果）
+
+输入：`tests/fixtures/sample_paper.md`（1 页、6 节、15 句的论文片段）
+
+```bash
+python scripts/run_case.py --input <案例目录> --out out/
+```
+
+示意输出（真实跑出来的；这是示例，不是平台正式案例的评分结果）：
+
+```text
+[输入] sample_paper.md｜引擎 plain-text｜1 页｜6 节｜15 句
+[断言] 15 句 → 12 条（拆解去重合并 0 条，冲突 0 组）
+✓ result.json  status=ok  case_id=nc-demo
+  15 句 → 12 条断言｜带提示 6 条｜结构自检 通过
+  ! 论文 DOI 未从文本中识别到，pubinfo.doi 留空而非猜测。
+  ! 论文年份未识别到，pubinfo.year 留空而非猜测。
+```
+
+`out/result.json` 里的一条断言（每条都绑定可回查的原文位置）：
+
+```json
+{
+  "claim_id": "nc-demo-c001",
+  "assertion": "本文提出一种基于跨栏注意力的阅读顺序恢复方法",
+  "predicate": "proposes",
+  "polarity": "positive",
+  "evidence": {
+    "quote": "本文提出一种基于跨栏注意力的阅读顺序恢复方法",
+    "sentence_id": "s0003",
+    "section": "Abstract",
+    "page": 1,
+    "sentence_sha1": "fd13bd4cc016"
+  },
+  "confidence": { "level": "medium", "basis": "原文为定性陈述，无量化支持" },
+  "flags": []
+}
+```
+
+`validation` 是这套结构的四图自检结果（Head / Assertion / Provenance / PublicationInfo 是否齐备）：
+
+```json
+{ "ok": true, "n_problems": 0, "problems": [], "n_assertions": 12, "n_provenance": 12 }
+```
+
+交付物：`nanopublication.json`（四图）、`claims.jsonl`、`claims.nt`（N-Triples）、
+`evidence_report.md`（断言—证据对照表，人读版）、`result.json`。
+
+这段示例特意保留了三个**留空**：DOI、年份、以及 6 条断言的质量提示——
+认不出来就留空，不拿相近的期刊年份往上凑。
+
+
 ## 硬规则（照做，别绕）
 
 1. **不补主语。** 抽不出主语就留空 + `subject_inferred=true` + 降置信度。
